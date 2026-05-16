@@ -9,12 +9,13 @@ import javax.servlet.http.HttpSession;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 
 @WebServlet("/user")
 public class UserServlet extends HttpServlet {
+
+    private final UserDAO userDAO = new UserDAO();
 
     @Override
     public void init() {
@@ -22,7 +23,7 @@ public class UserServlet extends HttpServlet {
                      "id INT AUTO_INCREMENT PRIMARY KEY," +
                      "name VARCHAR(100) NOT NULL," +
                      "email VARCHAR(100) NOT NULL)";
-        try (Connection conn = DriverManager.getConnection(DBConfig.URL, DBConfig.USER, DBConfig.PASS);
+        try (Connection conn = DBConfig.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.execute();
         } catch (Exception e) {
@@ -31,26 +32,37 @@ public class UserServlet extends HttpServlet {
     }
 
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        // параметр запиту (?name=...)
         String name = request.getParameter("name");
         if (name == null) name = "Guest";
 
-        // сесія
         HttpSession session = request.getSession();
         session.setAttribute("username", name);
 
-        // кука
         Cookie cookie = new Cookie("username", name);
-        cookie.setMaxAge(60 * 60); // 1 година
+        cookie.setMaxAge(60 * 60);
         response.addCookie(cookie);
 
         response.setContentType("text/html");
         PrintWriter out = response.getWriter();
         out.println("<h1>Hello, " + name + "!</h1>");
         out.println("<p>Session id: " + session.getId() + "</p>");
-        out.println("<p>Cookie set: username=" + name + "</p>");
 
-        try (Connection conn = DriverManager.getConnection(DBConfig.URL, DBConfig.USER, DBConfig.PASS);
+        String idParam = request.getParameter("id");
+        if (idParam != null) {
+            try {
+                User user = userDAO.getUserById(Integer.parseInt(idParam));
+                if (user != null) {
+                    out.println("<p>Found: " + user.getId() + " / " + user.getName() + " / " + user.getEmail() + "</p>");
+                } else {
+                    out.println("<p>User not found</p>");
+                }
+            } catch (Exception e) {
+                out.println("<p>DB error: " + e.getMessage() + "</p>");
+            }
+            return;
+        }
+
+        try (Connection conn = DBConfig.getConnection();
              PreparedStatement stmt = conn.prepareStatement("SELECT id, name, email FROM users");
              ResultSet rs = stmt.executeQuery()) {
 
@@ -64,6 +76,8 @@ public class UserServlet extends HttpServlet {
         }
     }
 
+    // POST /user — створити нового користувача
+    // Тіло: username, email
     protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String username = request.getParameter("username");
         String email    = request.getParameter("email");
@@ -74,14 +88,44 @@ public class UserServlet extends HttpServlet {
         response.setContentType("application/json");
         PrintWriter out = response.getWriter();
 
-        try (Connection conn = DriverManager.getConnection(DBConfig.URL, DBConfig.USER, DBConfig.PASS);
-             PreparedStatement stmt = conn.prepareStatement("INSERT INTO users (name, email) VALUES (?, ?)")) {
+        try {
+            userDAO.createUser(new User(username, email));
+            out.println("{\"status\": \"ok\", \"action\": \"create\", \"sessionId\": \"" + session.getId() + "\"}");
+        } catch (Exception e) {
+            out.println("{\"status\": \"error\", \"message\": \"" + e.getMessage() + "\"}");
+        }
+    }
 
-            stmt.setString(1, username);
-            stmt.setString(2, email);
-            stmt.executeUpdate();
+    // PUT /user — оновити існуючого користувача
+    // Тіло: id, username, email
+    protected void doPut(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        String idParam  = request.getParameter("id");
+        String username = request.getParameter("username");
+        String email    = request.getParameter("email");
 
-            out.println("{\"status\": \"ok\", \"username\": \"" + username + "\", \"sessionId\": \"" + session.getId() + "\"}");
+        response.setContentType("application/json");
+        PrintWriter out = response.getWriter();
+
+        try {
+            User user = new User(username, email);
+            user.setId(Integer.parseInt(idParam));
+            userDAO.updateUser(user);
+            out.println("{\"status\": \"ok\", \"action\": \"update\"}");
+        } catch (Exception e) {
+            out.println("{\"status\": \"error\", \"message\": \"" + e.getMessage() + "\"}");
+        }
+    }
+
+    // DELETE /user?id=1 — видалити користувача за id
+    protected void doDelete(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        String idParam = request.getParameter("id");
+
+        response.setContentType("application/json");
+        PrintWriter out = response.getWriter();
+
+        try {
+            userDAO.deleteUser(Integer.parseInt(idParam));
+            out.println("{\"status\": \"ok\", \"action\": \"delete\"}");
         } catch (Exception e) {
             out.println("{\"status\": \"error\", \"message\": \"" + e.getMessage() + "\"}");
         }

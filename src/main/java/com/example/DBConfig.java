@@ -1,7 +1,13 @@
 package com.example;
 
+import javax.naming.InitialContext;
+import javax.sql.DataSource;
+import java.sql.Connection;
+
 public class DBConfig {
-    public static final String URL  = "jdbc:mysql://localhost:3307/mydb";
-    public static final String USER = "myuser";
-    public static final String PASS = "12345678";
+
+    public static Connection getConnection() throws Exception {
+        DataSource ds = (DataSource) new InitialContext().lookup("java:comp/env/jdbc/MyDB");
+        return ds.getConnection();
+    }
 }
